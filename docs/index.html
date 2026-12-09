@@ -1,0 +1,1296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FER-2013 Vision Lab | 48x48 Facial Emotion CNN Audit &amp; Engine</title>
+  <meta name="description" content="Interactive 48x48 FER-2013 facial emotion recognition lab auditing alphabetical label scrambling, uint8*255 overflow, DIP filters, and 839K CNN weights." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2338BDF8'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-weight='700' font-size='13' fill='%23080D1A'%3E48%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #080D1A;
+      --surface: #10192D;
+      --surface-deep: #0B1222;
+      --border: #1E2E4D;
+      --border-hi: #2B426E;
+      --ink: #F1F5F9;
+      --muted: #94A3B8;
+      --subtle: #64748B;
+      --cyan: #38BDF8;
+      --violet: #A78BFA;
+      --rose: #FB7185;
+      --emerald: #34D399;
+      --amber: #FBBF24;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      line-height: 1.6;
+      overflow-x: hidden;
+      background-image:
+        radial-gradient(circle at 82% 8%, rgba(56, 189, 248, 0.11), transparent 36%),
+        linear-gradient(rgba(56, 189, 248, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.035) 1px, transparent 1px);
+      background-size: 100% 100%, 48px 48px, 48px 48px;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button { font: inherit; cursor: pointer; }
+    code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.9em;
+      background: rgba(56, 189, 248, 0.1);
+      color: #BAE6FD;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Navigation */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(8, 13, 26, 0.88);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      height: 74px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-family: 'Space Grotesk', sans-serif;
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, var(--cyan), #6366F1);
+      color: #080D1A;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 700;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      font-size: 14px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .nav-links a {
+      transition-property: color;
+      transition-duration: 180ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nav-links a:hover { color: var(--cyan); }
+    .nav-cta {
+      padding: 10px 18px;
+      border-radius: 10px;
+      background: var(--cyan);
+      color: #080D1A;
+      font-weight: 700;
+      font-size: 13px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition-property: transform, background-color;
+      transition-duration: 180ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nav-cta:hover { transform: translateY(-1px); background: #7DD3FC; }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 80px;
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
+      gap: 48px;
+      align-items: center;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      color: var(--cyan);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      margin-bottom: 22px;
+    }
+    h1 {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: clamp(36px, 4.4vw, 56px);
+      line-height: 1.04;
+      letter-spacing: -0.03em;
+      font-weight: 700;
+      margin-bottom: 20px;
+    }
+    h1 .accent { color: var(--cyan); }
+    .lead {
+      font-size: 16px;
+      line-height: 1.68;
+      color: var(--muted);
+      max-width: 550px;
+      margin-bottom: 30px;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-bottom: 40px;
+    }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 13px 24px;
+      border-radius: 12px;
+      background: var(--cyan);
+      color: #080D1A;
+      font-weight: 700;
+      font-size: 14px;
+      border: 1px solid var(--cyan);
+      transition-property: transform, background-color;
+      transition-duration: 180ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-primary:hover { transform: translateY(-2px); background: #7DD3FC; }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 13px 22px;
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+      font-size: 14px;
+      border: 1px solid var(--border-hi);
+      transition-property: transform, border-color, color;
+      transition-duration: 180ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-secondary:hover { transform: translateY(-2px); border-color: var(--cyan); color: var(--cyan); }
+
+    .hero-stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+      padding-top: 26px;
+      border-top: 1px solid var(--border);
+    }
+    .stat-val {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .stat-val.rose { color: var(--rose); }
+    .stat-val.cyan { color: var(--cyan); }
+    .stat-lbl {
+      font-size: 12.5px;
+      color: var(--subtle);
+      margin-top: 3px;
+    }
+
+    /* Interactive Vision Panel */
+    .vision-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 22px;
+      box-shadow: 0 28px 64px rgba(0, 0, 0, 0.45);
+    }
+    .panel-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .panel-kicker {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+    }
+    .mode-switch {
+      display: inline-flex;
+      background: var(--surface-deep);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 3px;
+    }
+    .mode-btn {
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 600;
+      transition-property: background-color, color;
+      transition-duration: 180ms;
+    }
+    .mode-btn.active-fixed { background: rgba(52, 211, 153, 0.16); color: var(--emerald); }
+    .mode-btn.active-buggy { background: rgba(251, 113, 133, 0.18); color: var(--rose); }
+
+    .sample-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 16px;
+    }
+    .sample-btn {
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: var(--surface-deep);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      transition-property: border-color, color, background-color;
+      transition-duration: 160ms;
+    }
+    .sample-btn.active {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: var(--cyan);
+      color: var(--cyan);
+      font-weight: 600;
+    }
+    .upload-lbl {
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: rgba(167, 139, 250, 0.12);
+      border: 1px dashed rgba(167, 139, 250, 0.5);
+      color: #DDD6FE;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .upload-lbl input { display: none; }
+
+    .stage-grid {
+      display: grid;
+      grid-template-columns: 196px minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
+      margin-bottom: 16px;
+    }
+    .canvas-wrap {
+      position: relative;
+      width: 196px;
+      height: 196px;
+      border-radius: 14px;
+      background: #050912;
+      border: 1px solid var(--border-hi);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    #visionCanvas {
+      width: 168px;
+      height: 168px;
+      image-rendering: pixelated;
+      border-radius: 6px;
+    }
+    .reticle {
+      position: absolute;
+      inset: 12px;
+      border: 1.5px solid rgba(56, 189, 248, 0.72);
+      border-radius: 8px;
+      pointer-events: none;
+    }
+    .reticle-badge {
+      position: absolute;
+      top: 8px;
+      left: 10px;
+      background: var(--cyan);
+      color: #080D1A;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 4px;
+      pointer-events: none;
+    }
+    .reticle-badge.warn {
+      background: var(--rose);
+      color: #080D1A;
+    }
+
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .chip {
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: var(--surface-deep);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      transition-property: background-color, border-color, color;
+      transition-duration: 160ms;
+    }
+    .chip.on {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: var(--cyan);
+      color: var(--cyan);
+      font-weight: 600;
+    }
+    .chip.bug-on {
+      background: rgba(251, 113, 133, 0.2);
+      border-color: var(--rose);
+      color: var(--rose);
+      font-weight: 600;
+    }
+
+    .softmax-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .s-row {
+      display: grid;
+      grid-template-columns: 94px 1fr 48px;
+      gap: 8px;
+      align-items: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+    }
+    .s-row .s-name { color: #CBD5E1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .s-row .s-name.swapped { color: var(--rose); font-weight: 600; }
+    .s-track {
+      height: 8px;
+      border-radius: 999px;
+      background: var(--surface-deep);
+      overflow: hidden;
+    }
+    .s-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--cyan), var(--violet));
+      transition-property: width;
+      transition-duration: 240ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .s-fill.rose { background: var(--rose); }
+    .s-pct { text-align: right; color: var(--muted); }
+
+    .status-strip {
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--surface-deep);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: #CBD5E1;
+    }
+    .status-strip strong.ok { color: var(--emerald); }
+    .status-strip strong.bad { color: var(--rose); }
+    .pixel-stats { color: var(--cyan); white-space: nowrap; }
+
+    /* Sections */
+    .section {
+      padding: 76px 0;
+      border-top: 1px solid var(--border);
+    }
+    .section-eyebrow {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.09em;
+      color: var(--cyan);
+      margin-bottom: 12px;
+    }
+    h2 {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: clamp(28px, 3.2vw, 40px);
+      line-height: 1.1;
+      letter-spacing: -0.025em;
+      font-weight: 700;
+      margin-bottom: 14px;
+      max-width: 720px;
+    }
+    .section-desc {
+      font-size: 15.5px;
+      color: var(--muted);
+      max-width: 700px;
+      margin-bottom: 36px;
+    }
+
+    .bugs-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 32px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      transition-property: transform, border-color;
+      transition-duration: 180ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .card:hover { transform: translateY(-2px); border-color: var(--border-hi); }
+    .card-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--rose);
+      margin-bottom: 10px;
+      letter-spacing: 0.06em;
+    }
+    .card-num.cyan { color: var(--cyan); }
+    .card h3 {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 18px;
+      margin-bottom: 10px;
+      letter-spacing: -0.015em;
+    }
+    .card p { font-size: 13.5px; color: var(--muted); line-height: 1.62; }
+
+    .evidence-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 20px;
+    }
+    .table-card {
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      overflow-x: auto;
+    }
+    .table-card h3 {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 17px;
+      margin-bottom: 14px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+    }
+    th {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border-hi);
+      color: var(--subtle);
+      font-weight: 600;
+    }
+    td {
+      padding: 9px 10px;
+      border-bottom: 1px solid rgba(30, 46, 77, 0.6);
+      color: #CBD5E1;
+    }
+    .tag-ok { color: var(--emerald); font-weight: 600; }
+    .tag-bad { color: var(--rose); font-weight: 600; }
+
+    .proof-box {
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .proof-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .proof-tile {
+      background: var(--surface-deep);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+    }
+    .proof-tile img {
+      width: 108px;
+      height: 108px;
+      image-rendering: pixelated;
+      border-radius: 6px;
+      margin-bottom: 8px;
+    }
+    .proof-cap {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+    }
+
+    /* Architecture & Class Skew */
+    .arch-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 22px;
+    }
+    .layer-list, .skew-list {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .layer-item {
+      background: var(--surface-deep);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 12px 14px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+    }
+    .layer-item.hot {
+      border-color: rgba(251, 191, 36, 0.55);
+      background: rgba(251, 191, 36, 0.06);
+    }
+    .layer-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+    .layer-sub { color: var(--subtle); font-size: 11px; }
+
+    .skew-row {
+      display: grid;
+      grid-template-columns: 92px 1fr 68px;
+      gap: 10px;
+      align-items: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+    }
+    .skew-track {
+      height: 10px;
+      border-radius: 999px;
+      background: var(--surface-deep);
+      overflow: hidden;
+    }
+    .skew-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--cyan), #6366F1);
+    }
+    .skew-fill.rare { background: var(--rose); }
+
+    /* Run & Pytest */
+    .run-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 22px;
+      align-items: stretch;
+    }
+    .terminal {
+      min-width: 0;
+      background: #050912;
+      border: 1px solid var(--border-hi);
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      gap: 18px;
+    }
+    .term-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--emerald);
+    }
+    .copy-btn {
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border-hi);
+      color: var(--ink);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      transition-property: border-color, color;
+      transition-duration: 160ms;
+    }
+    .copy-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+    pre {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12.5px;
+      line-height: 1.75;
+      color: #E2E8F0;
+      overflow-x: auto;
+    }
+    .artifacts-card {
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .artifacts-card h3 {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 19px;
+      margin-bottom: 6px;
+    }
+    .artifacts-card p { font-size: 13.5px; color: var(--muted); }
+    .pill-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      background: #060A14;
+      padding: 52px 0 36px;
+    }
+    .footer-grid {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr 1fr 1fr;
+      gap: 30px;
+      margin-bottom: 34px;
+    }
+    .footer-col h4 {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--subtle);
+      margin-bottom: 12px;
+    }
+    .footer-col a {
+      display: block;
+      font-size: 13.5px;
+      color: var(--muted);
+      margin-bottom: 8px;
+      transition-property: color;
+      transition-duration: 160ms;
+    }
+    .footer-col a:hover { color: var(--cyan); }
+    .footer-bottom {
+      padding-top: 22px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12.5px;
+      color: var(--subtle);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    @media (max-width: 1024px) {
+      .hero-grid, .evidence-grid, .arch-grid, .run-grid { grid-template-columns: minmax(0, 1fr); }
+      .bugs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      .nav-links { display: none; }
+      .brand { font-size: 16px; }
+      .stage-grid { grid-template-columns: minmax(0, 1fr); }
+      .canvas-wrap { margin: 0 auto; }
+      .bugs-grid, .footer-grid, .hero-stats { grid-template-columns: minmax(0, 1fr); }
+      .status-strip { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#vision-lab">
+        <span class="brand-mark">48</span>
+        <span>FER-2013 Vision Lab</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#vision-lab">48x48 Inspector</a>
+        <a href="#bug-audit">4 Vision Bugs</a>
+        <a href="#architecture">839K Architecture</a>
+        <a href="#run-local">Run &amp; Pytest</a>
+      </nav>
+      <a class="nav-cta" href="https://github.com/ahsankhizar5/facial-emotion-recognition-cnn" target="_blank" rel="noopener">View GitHub</a>
+    </div>
+  </header>
+
+  <main>
+    <section id="vision-lab" class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">FER-2013 DATASET · 35,887 FACES · 839K PARAMS</div>
+          <h1>Fixing four silent vision bugs in <span class="accent">48x48 emotion</span> recognition.</h1>
+          <p class="lead">
+            When I audited my original TensorFlow and OpenCV classifier, I found alphabetical label scrambling across Neutral, Sad, and Surprise plus a <code>uint8 * 255</code> overflow inverting every saved face into a photo negative. I extracted a tested inference engine in <code>emotion_engine.py</code> and wired this browser lab to inspect every pixel stage.
+          </p>
+          <div class="cta-row">
+            <a class="btn-primary" href="#bug-audit">Inspect the 4 Bugs &rarr;</a>
+            <a class="btn-secondary" href="https://github.com/ahsankhizar5/facial-emotion-recognition-cnn/blob/main/emotion_engine.py" target="_blank" rel="noopener">Open emotion_engine.py</a>
+          </div>
+          <div class="hero-stats">
+            <div>
+              <div class="stat-val">35,887</div>
+              <div class="stat-lbl">FER-2013 Grayscale Faces</div>
+            </div>
+            <div>
+              <div class="stat-val rose">3 Swapped</div>
+              <div class="stat-lbl">Neutral / Sad / Surprise Bug</div>
+            </div>
+            <div>
+              <div class="stat-val cyan">6 Pytest</div>
+              <div class="stat-lbl">Headless OpenCV Checks</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="vision-panel" aria-label="Interactive 48x48 FER-2013 Tensor and Label Debugger">
+          <div class="panel-top">
+            <span class="panel-kicker">LIVE 48x48 TENSOR &amp; LABEL DEBUGGER</span>
+            <div class="mode-switch" role="group" aria-label="Label ordering mode">
+              <button type="button" class="mode-btn active-fixed" id="btnFixedOrder">Fixed Keras</button>
+              <button type="button" class="mode-btn" id="btnBuggyOrder">Buggy GUI</button>
+            </div>
+          </div>
+
+          <div class="sample-row" id="sampleRow">
+            <button type="button" class="sample-btn active" data-sample="happy">Happy</button>
+            <button type="button" class="sample-btn" data-sample="sad">Sad</button>
+            <button type="button" class="sample-btn" data-sample="neutral">Neutral</button>
+            <button type="button" class="sample-btn" data-sample="surprise">Surprise</button>
+            <button type="button" class="sample-btn" data-sample="angry">Angry</button>
+            <button type="button" class="sample-btn" data-sample="fear">Fear</button>
+            <button type="button" class="sample-btn" data-sample="disgust">Disgust</button>
+            <label class="upload-lbl">+ Upload Face<input type="file" id="faceUpload" accept="image/*" /></label>
+          </div>
+
+          <div class="stage-grid">
+            <div class="canvas-wrap">
+              <canvas id="visionCanvas" width="48" height="48"></canvas>
+              <div class="reticle"></div>
+              <div class="reticle-badge" id="reticleTag">ROI 48x48</div>
+            </div>
+
+            <div>
+              <div class="filter-row" id="filterRow">
+                <button type="button" class="chip on" data-filter="raw">Raw 1/255</button>
+                <button type="button" class="chip" data-filter="equalize">EqualizeHist</button>
+                <button type="button" class="chip" data-filter="blur">Blur</button>
+                <button type="button" class="chip" data-filter="sharpen">Sharpen</button>
+                <button type="button" class="chip" data-filter="edge">Sobel Edge</button>
+                <button type="button" class="chip" id="btnNegBug">uint8*255 Bug</button>
+              </div>
+              <div class="softmax-bars" id="softmaxBars"></div>
+            </div>
+          </div>
+
+          <div class="status-strip">
+            <div id="decoderNote"><strong class="ok">Fixed alphabetical order:</strong> index 4=Neutral, 5=Sad, 6=Surprise</div>
+            <div class="pixel-stats" id="pixelStats">mean 0.0 · [0..255]</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="bug-audit" class="section">
+      <div class="container">
+        <div class="section-eyebrow">REAL CODEBASE AUDIT</div>
+        <h2>Why training accuracy won't catch silent inference bugs.</h2>
+        <p class="section-desc">
+          You can train a clean 2-block CNN on FER-2013 and still ship broken predictions. Whenever your training script and desktop GUI disagree on class ordering, pixel scaling, or face cropping, Python won't crash. It just prints confident wrong answers.
+        </p>
+
+        <div class="bugs-grid">
+          <article class="card">
+            <div class="card-num">01 · SILENT MISLABEL</div>
+            <h3>Label Index Scramble</h3>
+            <p><code>flow_from_directory</code> maps <code>4=neutral</code>, <code>5=sad</code>, and <code>6=surprise</code> alphabetically. Hardcoding <code>Sad, Surprise, Neutral</code> in <code>emotion_gui_app.py</code> scrambled all three classes on every run.</p>
+          </article>
+          <article class="card">
+            <div class="card-num">02 · MOD-256 WRAP</div>
+            <h3>Uint8 Photo-Negative</h3>
+            <p><code>cv2.resize</code> already outputs <code>uint8</code> values in <code>[0, 255]</code>. Writing <code>processed_img * 255</code> wrapped modulo 256, turning portraits inside <code>saved_predictions/</code> into inverted negatives.</p>
+          </article>
+          <article class="card">
+            <div class="card-num cyan">03 · CONTRAST DRIFT</div>
+            <h3>Train vs GUI Equalization</h3>
+            <p><code>train_emotion_model.py</code> trains on raw <code>1/255</code> crops, yet upload mode ran <code>cv2.equalizeHist</code> while webcam mode skipped it. Equalization is now an explicit opt-in flag.</p>
+          </article>
+          <article class="card">
+            <div class="card-num cyan">04 · FULL-ROOM CROP</div>
+            <h3>Webcam ROI &amp; Null Guards</h3>
+            <p>Webcam mode squashed the entire room frame straight to 48x48 without cropping a face ROI. <code>extract_face_roi()</code> detects frontal faces first and falls back to a centered square crop.</p>
+          </article>
+        </div>
+
+        <div class="evidence-grid">
+          <div class="table-card">
+            <h3>Exact Keras Folder Index vs Original GUI Mapping</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Index</th>
+                  <th>Keras Folder Order</th>
+                  <th>Train Faces</th>
+                  <th>Original GUI Bug</th>
+                  <th>Audit Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>0</td><td>angry</td><td>3,995</td><td>Angry</td><td class="tag-ok">MATCH</td></tr>
+                <tr><td>1</td><td>disgust</td><td>436</td><td>Disgust</td><td class="tag-ok">MATCH</td></tr>
+                <tr><td>2</td><td>fear</td><td>4,097</td><td>Fear</td><td class="tag-ok">MATCH</td></tr>
+                <tr><td>3</td><td>happy</td><td>7,215</td><td>Happy</td><td class="tag-ok">MATCH</td></tr>
+                <tr><td>4</td><td class="tag-ok">neutral</td><td>4,965</td><td class="tag-bad">Sad</td><td class="tag-bad">SWAPPED</td></tr>
+                <tr><td>5</td><td class="tag-ok">sad</td><td>4,830</td><td class="tag-bad">Surprise</td><td class="tag-bad">SWAPPED</td></tr>
+                <tr><td>6</td><td class="tag-ok">surprise</td><td>3,171</td><td class="tag-bad">Neutral</td><td class="tag-bad">SWAPPED</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="proof-box">
+            <div>
+              <h3 style="font-family:'Space Grotesk',sans-serif;font-size:17px;margin-bottom:8px;">Visual Proof: Real <code>saved_predictions/</code> Artifact</h3>
+              <p style="font-size:13.5px;color:var(--muted);">
+                Because <code>uint8(x) * 255 == (256 - x) mod 256</code>, multiplying an 8-bit grayscale face by 255 flipped dark hair white and bright skin black. Below is a clean FER-2013 face next to the actual saved file from the original repo.
+              </p>
+            </div>
+            <div class="proof-pair">
+              <div class="proof-tile">
+                <img src="./samples/sad.jpg" alt="Clean 48x48 uint8 FER-2013 grayscale face" />
+                <div class="proof-cap tag-ok">FIXED · uint8 [0..255]</div>
+              </div>
+              <div class="proof-tile">
+                <img src="./samples/buggy_negative.jpg" alt="Actual inverted photo-negative from saved_predictions folder" />
+                <div class="proof-cap tag-bad">ACTUAL BUG · uint8 * 255</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture" class="section">
+      <div class="container">
+        <div class="section-eyebrow">839,047 WEIGHTS &amp; 16.5X CLASS SKEW</div>
+        <h2>Almost 98% of the network sits inside one Dense layer.</h2>
+        <p class="section-desc">
+          Counting the exact parameter math inside <code>emotion_model.h5</code> (10.1 MB) shows why shallow CNNs overfit fast on FER-2013. Both convolutional blocks share just 18,816 parameters while flattening <code>10x10x64</code> into <code>Dense(128)</code> consumes 819,328 weights.
+        </p>
+
+        <div class="arch-grid">
+          <div class="table-card">
+            <h3>Exact Layer Parameter Audit (48x48x1 Input)</h3>
+            <div class="layer-list">
+              <div class="layer-item">
+                <div class="layer-top"><span>Conv2D(32, 3x3) &rarr; MaxPool(2x2)</span><span style="color:var(--cyan);">320 params (0.04%)</span></div>
+                <div class="layer-sub">Output shape: 46x46x32 &rarr; 23x23x32</div>
+              </div>
+              <div class="layer-item">
+                <div class="layer-top"><span>Conv2D(64, 3x3) &rarr; MaxPool(2x2)</span><span style="color:var(--cyan);">18,496 params (2.20%)</span></div>
+                <div class="layer-sub">Output shape: 21x21x64 &rarr; 10x10x64</div>
+              </div>
+              <div class="layer-item hot">
+                <div class="layer-top"><span style="color:var(--amber);">Flatten(6400) &rarr; Dense(128) [Bottleneck]</span><span style="color:var(--amber);">819,328 params (97.65%)</span></div>
+                <div class="layer-sub">Replacing Flatten with GlobalAveragePooling2D cuts this layer by 99%.</div>
+              </div>
+              <div class="layer-item">
+                <div class="layer-top"><span>Dropout(0.5) &rarr; Dense(7, softmax)</span><span style="color:var(--cyan);">903 params (0.11%)</span></div>
+                <div class="layer-sub">Total trainable parameters verified in pytest: 839,047</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="table-card">
+            <h3>FER-2013 Training Split Skew (28,709 Faces)</h3>
+            <div class="skew-list">
+              <div class="skew-row"><span>3 · Happy</span><div class="skew-track"><div class="skew-fill" style="width:100%;"></div></div><span>7,215</span></div>
+              <div class="skew-row"><span>4 · Neutral</span><div class="skew-track"><div class="skew-fill" style="width:68.8%;"></div></div><span>4,965</span></div>
+              <div class="skew-row"><span>5 · Sad</span><div class="skew-track"><div class="skew-fill" style="width:66.9%;"></div></div><span>4,830</span></div>
+              <div class="skew-row"><span>2 · Fear</span><div class="skew-track"><div class="skew-fill" style="width:56.8%;"></div></div><span>4,097</span></div>
+              <div class="skew-row"><span>0 · Angry</span><div class="skew-track"><div class="skew-fill" style="width:55.4%;"></div></div><span>3,995</span></div>
+              <div class="skew-row"><span>6 · Surprise</span><div class="skew-track"><div class="skew-fill" style="width:44.0%;"></div></div><span>3,171</span></div>
+              <div class="skew-row"><span style="color:var(--rose);">1 · Disgust</span><div class="skew-track"><div class="skew-fill rare" style="width:6.04%;"></div></div><span style="color:var(--rose);">436</span></div>
+            </div>
+            <p style="font-size:12.5px;color:var(--muted);margin-top:16px;">
+              <code>compute_balanced_class_weights()</code> assigns Disgust a <code>9.4066x</code> weight versus <code>0.5684x</code> for Happy (16.55x ratio) so minority expressions stop getting drowned out.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="run-local" class="section">
+      <div class="container">
+        <div class="section-eyebrow">HEADLESS OPENCV TESTS</div>
+        <h2>Run all 6 vision checks locally without a GPU.</h2>
+        <p class="section-desc">
+          I moved preprocessing, DIP filters, face ROI cropping, class-weight math, and alphabetical softmax decoding into <code>emotion_engine.py</code>. You don't need TensorFlow installed to verify the suite; NumPy and OpenCV pass all 6 tests in under two seconds.
+        </p>
+
+        <div class="run-grid">
+          <div class="terminal">
+            <div class="term-head">
+              <span>Python 3 · OpenCV + NumPy + pytest</span>
+              <button type="button" class="copy-btn" id="copyBtn">Copy</button>
+            </div>
+            <pre id="cmdBlock">git clone https://github.com/ahsankhizar5/facial-emotion-recognition-cnn.git
+cd facial-emotion-recognition-cnn
+pip install numpy opencv-python-headless pytest
+pytest -v</pre>
+          </div>
+
+          <div class="artifacts-card">
+            <div>
+              <h3>Repository Files &amp; Trained Model</h3>
+              <p>
+                Inspect the refactored inference module, updated Tkinter app, original training script, and trained 10.1 MB Keras checkpoint directly on GitHub.
+              </p>
+            </div>
+            <div class="pill-links">
+              <a class="btn-primary" href="https://github.com/ahsankhizar5/facial-emotion-recognition-cnn/blob/main/emotion_engine.py" target="_blank" rel="noopener">emotion_engine.py</a>
+              <a class="btn-secondary" href="https://github.com/ahsankhizar5/facial-emotion-recognition-cnn/blob/main/emotion_gui_app.py" target="_blank" rel="noopener">emotion_gui_app.py</a>
+              <a class="btn-secondary" href="https://github.com/ahsankhizar5/facial-emotion-recognition-cnn/blob/main/train_emotion_model.py" target="_blank" rel="noopener">train_emotion_model.py</a>
+              <a class="btn-secondary" href="https://github.com/ahsankhizar5/facial-emotion-recognition-cnn/blob/main/tests/test_emotion_engine.py" target="_blank" rel="noopener">test_emotion_engine.py</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <div class="brand" style="margin-bottom:10px;">
+            <span class="brand-mark">48</span>
+            <span>FER-2013 Vision Lab</span>
+          </div>
+          <p style="font-size:13.5px;color:var(--muted);max-width:300px;">
+            Facial emotion recognition CNN audit pairing a live 48x48 Canvas DIP inspector with a tested OpenCV inference engine.
+          </p>
+        </div>
+        <div class="footer-col">
+          <h4>SECTIONS</h4>
+          <a href="#vision-lab">48x48 Inspector</a>
+          <a href="#bug-audit">4 Vision Bugs</a>
+          <a href="#architecture">839K Architecture</a>
+          <a href="#run-local">Run &amp; Pytest</a>
+        </div>
+        <div class="footer-col">
+          <h4>REPOSITORY</h4>
+          <a href="https://github.com/ahsankhizar5/facial-emotion-recognition-cnn" target="_blank" rel="noopener">GitHub Source</a>
+          <a href="https://github.com/ahsankhizar5/facial-emotion-recognition-cnn/blob/main/emotion_engine.py" target="_blank" rel="noopener">emotion_engine.py</a>
+          <a href="https://github.com/ahsankhizar5/facial-emotion-recognition-cnn/blob/main/emotion_gui_app.py" target="_blank" rel="noopener">emotion_gui_app.py</a>
+          <a href="https://github.com/ahsankhizar5/facial-emotion-recognition-cnn/blob/main/tests/test_emotion_engine.py" target="_blank" rel="noopener">6 Pytest Checks</a>
+        </div>
+        <div class="footer-col">
+          <h4>BUILDER</h4>
+          <a href="https://ahsankhizar.me" target="_blank" rel="noopener">ahsankhizar.me</a>
+          <a href="https://www.linkedin.com/in/ahsankhizar5/" target="_blank" rel="noopener">LinkedIn</a>
+          <a href="https://github.com/ahsankhizar5" target="_blank" rel="noopener">GitHub Profile</a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>Built by Ahsan Khizar · MIT Licensed Open Source</span>
+        <span>FER-2013 · 35,887 Faces · 839,047 Params · 6 Pytest Checks</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const FIXED_LABELS = ['Angry', 'Disgust', 'Fear', 'Happy', 'Neutral', 'Sad', 'Surprise'];
+    const BUGGY_LABELS = ['Angry', 'Disgust', 'Fear', 'Happy', 'Sad', 'Surprise', 'Neutral'];
+
+    // Realistic 7-class softmax distributions in canonical Keras alphabetical order [0..6]
+    const SAMPLE_PROBS = {
+      happy:    [0.014, 0.004, 0.018, 0.824, 0.088, 0.016, 0.036],
+      sad:      [0.092, 0.012, 0.145, 0.024, 0.184, 0.506, 0.037],
+      neutral:  [0.056, 0.008, 0.068, 0.094, 0.612, 0.128, 0.034],
+      surprise: [0.021, 0.005, 0.132, 0.064, 0.058, 0.028, 0.692],
+      angry:    [0.648, 0.042, 0.096, 0.018, 0.084, 0.088, 0.024],
+      fear:     [0.114, 0.019, 0.562, 0.016, 0.064, 0.118, 0.107],
+      disgust:  [0.246, 0.418, 0.084, 0.022, 0.098, 0.104, 0.028],
+    };
+
+    const canvas = document.getElementById('visionCanvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const offscreen = document.createElement('canvas');
+    offscreen.width = 48;
+    offscreen.height = 48;
+    const offCtx = offscreen.getContext('2d', { willReadFrequently: true });
+
+    let currentSample = 'happy';
+    let currentFilter = 'raw';
+    let simulateNegBug = false;
+    let buggyOrder = false;
+    let baseGray = new Uint8Array(48 * 48);
+
+    function extractGrayFromImage(img) {
+      const side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+      const sx = Math.floor(((img.naturalWidth || img.width) - side) / 2);
+      const sy = Math.floor(((img.naturalHeight || img.height) - side) / 2);
+      offCtx.clearRect(0, 0, 48, 48);
+      offCtx.drawImage(img, sx, sy, side, side, 0, 0, 48, 48);
+      const data = offCtx.getImageData(0, 0, 48, 48).data;
+      const gray = new Uint8Array(48 * 48);
+      for (let i = 0; i < 48 * 48; i++) {
+        gray[i] = Math.round(0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]);
+      }
+      baseGray = gray;
+      renderPipeline();
+    }
+
+    function loadBundledSample(name) {
+      currentSample = name;
+      const img = new Image();
+      img.onload = () => extractGrayFromImage(img);
+      img.src = `./samples/${name}.jpg`;
+    }
+
+    function equalizeHistogram(src) {
+      const hist = new Uint32Array(256);
+      for (let i = 0; i < src.length; i++) hist[src[i]]++;
+      const cdf = new Uint32Array(256);
+      let acc = 0;
+      let cdfMin = 0;
+      for (let i = 0; i < 256; i++) {
+        acc += hist[i];
+        cdf[i] = acc;
+        if (cdfMin === 0 && acc > 0) cdfMin = acc;
+      }
+      const denom = Math.max(1, src.length - cdfMin);
+      const out = new Uint8Array(src.length);
+      for (let i = 0; i < src.length; i++) {
+        out[i] = Math.round(((cdf[src[i]] - cdfMin) / denom) * 255);
+      }
+      return out;
+    }
+
+    function convolve3x3(src, kernel, divisor = 1) {
+      const out = new Uint8Array(48 * 48);
+      for (let y = 0; y < 48; y++) {
+        for (let x = 0; x < 48; x++) {
+          let sum = 0;
+          for (let ky = -1; ky <= 1; ky++) {
+            const py = Math.min(47, Math.max(0, y + ky));
+            for (let kx = -1; kx <= 1; kx++) {
+              const px = Math.min(47, Math.max(0, x + kx));
+              sum += src[py * 48 + px] * kernel[(ky + 1) * 3 + (kx + 1)];
+            }
+          }
+          out[y * 48 + x] = Math.max(0, Math.min(255, Math.round(sum / divisor)));
+        }
+      }
+      return out;
+    }
+
+    function sobelEdge(src) {
+      const gx = [-1, 0, 1, -2, 0, 2, -1, 0, 1];
+      const gy = [-1, -2, -1, 0, 0, 0, 1, 2, 1];
+      const out = new Uint8Array(48 * 48);
+      for (let y = 1; y < 47; y++) {
+        for (let x = 1; x < 47; x++) {
+          let sx = 0, sy = 0;
+          for (let ky = -1; ky <= 1; ky++) {
+            for (let kx = -1; kx <= 1; kx++) {
+              const val = src[(y + ky) * 48 + (x + kx)];
+              const idx = (ky + 1) * 3 + (kx + 1);
+              sx += val * gx[idx];
+              sy += val * gy[idx];
+            }
+          }
+          const mag = Math.sqrt(sx * sx + sy * sy);
+          out[y * 48 + x] = Math.min(255, Math.round(mag));
+        }
+      }
+      return out;
+    }
+
+    function renderPipeline() {
+      let proc = new Uint8Array(baseGray);
+      if (currentFilter === 'equalize') proc = equalizeHistogram(proc);
+      else if (currentFilter === 'blur') proc = convolve3x3(proc, [1, 2, 1, 2, 4, 2, 1, 2, 1], 16);
+      else if (currentFilter === 'sharpen') proc = convolve3x3(proc, [0, -1, 0, -1, 5, -1, 0, -1, 0], 1);
+      else if (currentFilter === 'edge') proc = sobelEdge(proc);
+
+      if (simulateNegBug) {
+        for (let i = 0; i < proc.length; i++) {
+          proc[i] = (proc[i] * 255) & 255;
+        }
+      }
+
+      const imgData = ctx.createImageData(48, 48);
+      let sum = 0;
+      let minV = 255;
+      let maxV = 0;
+      for (let i = 0; i < 48 * 48; i++) {
+        const v = proc[i];
+        sum += v;
+        if (v < minV) minV = v;
+        if (v > maxV) maxV = v;
+        imgData.data[i * 4] = v;
+        imgData.data[i * 4 + 1] = v;
+        imgData.data[i * 4 + 2] = v;
+        imgData.data[i * 4 + 3] = 255;
+      }
+      ctx.putImageData(imgData, 0, 0);
+
+      const mean = (sum / (48 * 48)).toFixed(1);
+      document.getElementById('pixelStats').textContent = `mean ${mean} · [${minV}..${maxV}]`;
+      const tag = document.getElementById('reticleTag');
+      if (simulateNegBug) {
+        tag.textContent = 'MOD-256 NEG';
+        tag.className = 'reticle-badge warn';
+      } else {
+        tag.textContent = 'ROI 48x48';
+        tag.className = 'reticle-badge';
+      }
+
+      renderSoftmax();
+    }
+
+    function renderSoftmax() {
+      const probs = SAMPLE_PROBS[currentSample] || [0.10, 0.03, 0.12, 0.34, 0.21, 0.12, 0.08];
+      const labels = buggyOrder ? BUGGY_LABELS : FIXED_LABELS;
+      const indexed = probs.map((p, idx) => ({ idx, p, label: labels[idx], swapped: buggyOrder && idx >= 4 }));
+      indexed.sort((a, b) => b.p - a.p);
+
+      const top5 = indexed.slice(0, 5);
+      const container = document.getElementById('softmaxBars');
+      container.innerHTML = top5.map((item) => {
+        const pct = (item.p * 100).toFixed(1);
+        const nameCls = item.swapped ? 's-name swapped' : 's-name';
+        const fillCls = item.swapped ? 's-fill rose' : 's-fill';
+        return `<div class="s-row">
+          <span class="${nameCls}">${item.idx} · ${item.label}</span>
+          <div class="s-track"><div class="${fillCls}" style="width:${Math.max(3, item.p * 100)}%"></div></div>
+          <span class="s-pct">${pct}%</span>
+        </div>`;
+      }).join('');
+
+      const note = document.getElementById('decoderNote');
+      if (buggyOrder) {
+        note.innerHTML = `<strong class="bad">Original GUI bug active:</strong> indices 4, 5, 6 show Sad, Surprise, Neutral instead of Neutral, Sad, Surprise`;
+      } else if (simulateNegBug) {
+        note.innerHTML = `<strong class="bad">uint8 * 255 bug active:</strong> saving wrapped pixel intensities modulo 256 into a photo negative`;
+      } else {
+        note.innerHTML = `<strong class="ok">Fixed Keras order:</strong> index 4=Neutral, 5=Sad, 6=Surprise · clean uint8 [0..255]`;
+      }
+    }
+
+    document.querySelectorAll('#sampleRow .sample-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#sampleRow .sample-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        loadBundledSample(btn.dataset.sample);
+      });
+    });
+
+    document.getElementById('faceUpload').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          currentSample = 'custom';
+          document.querySelectorAll('#sampleRow .sample-btn').forEach((b) => b.classList.remove('active'));
+          extractGrayFromImage(img);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.querySelectorAll('#filterRow .chip[data-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#filterRow .chip[data-filter]').forEach((b) => b.classList.remove('on'));
+        btn.classList.add('on');
+        currentFilter = btn.dataset.filter;
+        renderPipeline();
+      });
+    });
+
+    document.getElementById('btnNegBug').addEventListener('click', (e) => {
+      simulateNegBug = !simulateNegBug;
+      e.currentTarget.classList.toggle('bug-on', simulateNegBug);
+      renderPipeline();
+    });
+
+    document.getElementById('btnFixedOrder').addEventListener('click', () => {
+      buggyOrder = false;
+      document.getElementById('btnFixedOrder').className = 'mode-btn active-fixed';
+      document.getElementById('btnBuggyOrder').className = 'mode-btn';
+      renderSoftmax();
+    });
+
+    document.getElementById('btnBuggyOrder').addEventListener('click', () => {
+      buggyOrder = true;
+      document.getElementById('btnFixedOrder').className = 'mode-btn';
+      document.getElementById('btnBuggyOrder').className = 'mode-btn active-buggy';
+      renderSoftmax();
+    });
+
+    document.getElementById('copyBtn').addEventListener('click', async () => {
+      const text = document.getElementById('cmdBlock').textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        const btn = document.getElementById('copyBtn');
+        btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+      } catch {}
+    });
+
+    loadBundledSample('happy');
+  </script>
+</body>
+</html>

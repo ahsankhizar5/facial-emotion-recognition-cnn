@@ -1,0 +1,6 @@
+numpy>=1.24
+opencv-python-headless>=4.8
+pillow>=10.0
+matplotlib>=3.7
+tensorflow>=2.13
+pytest>=8.0

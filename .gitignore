@@ -1,0 +1,8 @@
+.studio/
+__pycache__/
+.pytest_cache/
+*.pyc
+.venv/
+venv/
+.DS_Store
+Thumbs.db
